@@ -22,11 +22,24 @@ A beautiful [Obsidian](https://obsidian.md/) vault search menu. Type to filter n
 - Obsidian
 - `fd`, `jq`, and `python3` (preinstalled on Omarchy)
 
+## Compatibility
+
+- Omarchy 4 with the Quattro shell (`omarchy-shell`) and Hyprland. Earlier Omarchy releases have no shell-plugin support.
+- Vault settings are read from Obsidian's own config (`~/.config/obsidian/obsidian.json`, `.obsidian/daily-notes.json`) and from the periodic-notes plugin when it manages daily notes. A future Obsidian release that changes those files may need a plugin update.
+
 ## Install
 
 ```bash
 omarchy plugin add https://github.com/anavarre/omarchy-obsidian-focused-search.git --enable
 ```
+
+## Update
+
+```bash
+omarchy plugin update anavarre.obsidian-focused-search
+```
+
+Your settings in `~/.config/omarchy/obsidian-focused-search.json` are kept across updates.
 
 ## Usage
 
@@ -115,6 +128,16 @@ Override settings in `~/.config/omarchy/obsidian-focused-search.json` (watched l
 ```bash
 omarchy plugin remove anavarre.obsidian-focused-search
 ```
+
+Removal leaves your vaults untouched. Delete `~/.config/omarchy/obsidian-focused-search.json` as well if you created one.
+
+## Support and security
+
+Report bugs and request features in [GitHub issues](https://github.com/anavarre/omarchy-obsidian-focused-search/issues).
+
+Omarchy plugins run as unsandboxed code inside `omarchy-shell`, so review this repository before enabling it. The plugin reads the files in your vaults, runs `fd`, `jq` and `python3` to index them, writes a file only when you create a note, and launches the opener you configure. It makes no network requests.
+
+Report security vulnerabilities privately through [GitHub security advisories](https://github.com/anavarre/omarchy-obsidian-focused-search/security/advisories/new) rather than in a public issue.
 
 ## Credits
 
