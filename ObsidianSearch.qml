@@ -1000,13 +1000,10 @@ Item {
       root.hasPendingLaunch = false;
       if (exitCode !== 0 || !output)
         return;
-      launchProc.command = root.pendingLaunch;
-      launchProc.running = true;
+      // Detached like every other launch, so an editor still open from a
+      // previous create cannot block this one.
+      Util.execArgv(root.pendingLaunch);
     }
-  }
-
-  Process {
-    id: launchProc
   }
 
   PointerMoveGate {
