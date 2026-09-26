@@ -961,16 +961,39 @@ Item {
     id: displayModel
   }
 
+  // search.sh output is bounded here, not trusted: a huge vault or a stuck
+  // script must not grow memory or hold the process forever. Lines are
+  // whole records, so a truncated result still parses to what arrived.
   Process {
     id: searchProc
     property string collected: ""
     property int serial: 0
+    property bool truncated: false
+    readonly property int maxCollectedBytes: 8 * 1024 * 1024
+    onRunningChanged: {
+      if (running) {
+        searchProc.truncated = false;
+        searchDeadline.restart();
+      } else {
+        searchDeadline.stop();
+      }
+    }
     stdout: SplitParser {
       onRead: function (data) {
+        if (searchProc.truncated)
+          return;
+        // String length counts UTF-16 units; close enough for a memory cap.
+        if (searchProc.collected.length + data.length + 1 > searchProc.maxCollectedBytes) {
+          searchProc.truncated = true;
+          searchProc.running = false;
+          return;
+        }
         searchProc.collected += data + "\n";
       }
     }
     onExited: {
+      if (searchProc.truncated)
+        console.warn("obsidian-focused-search: search output exceeded " + searchProc.maxCollectedBytes + " bytes or deadline; results truncated");
       if (searchProc.serial !== root.searchSerial)
         return;
       root.allItems = root.parseResults(searchProc.collected);
@@ -979,6 +1002,18 @@ Item {
         root.searchPending = false;
         root.runSearch();
       }
+    }
+  }
+
+  Timer {
+    id: searchDeadline
+    interval: 20000
+    repeat: false
+    onTriggered: {
+      if (!searchProc.running)
+        return;
+      searchProc.truncated = true;
+      searchProc.running = false;
     }
   }
 
