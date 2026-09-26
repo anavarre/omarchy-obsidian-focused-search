@@ -1020,11 +1020,22 @@ Item {
 
   // ensure-note.sh proves the canonical destination stays beneath the
   // canonical vault root before mkdir/touch. Launch only on its success.
+  // It prints one path, so output past that is dropped; a hang (stale mount)
+  // is killed by the deadline without launching, freeing the next create.
   Process {
     id: ensureProc
     property string collected: ""
+    readonly property int maxCollectedBytes: 4096
+    onRunningChanged: {
+      if (running)
+        ensureDeadline.restart();
+      else
+        ensureDeadline.stop();
+    }
     stdout: SplitParser {
       onRead: function (data) {
+        if (ensureProc.collected.length + data.length + 1 > ensureProc.maxCollectedBytes)
+          return;
         ensureProc.collected += data + "\n";
       }
     }
@@ -1039,6 +1050,18 @@ Item {
       // Detached like every other launch, so an editor still open from a
       // previous create cannot block this one.
       Util.execArgv(root.pendingLaunch);
+    }
+  }
+
+  Timer {
+    id: ensureDeadline
+    interval: 10000
+    repeat: false
+    onTriggered: {
+      if (!ensureProc.running)
+        return;
+      root.hasPendingLaunch = false;
+      ensureProc.running = false;
     }
   }
 
