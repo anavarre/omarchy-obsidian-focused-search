@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Portable checks: manifest shape, shell syntax, fuzzy-search behaviour.
+# Needs bash, python3 and node; touches nothing outside the repository.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+echo "manifest"
+python3 -I - <<'PY'
+import json, pathlib, sys
+
+manifest = json.loads(pathlib.Path("manifest.json").read_text())
+for key in ("schemaVersion", "id", "name", "version", "author", "license", "kinds", "entryPoints"):
+    if key not in manifest:
+        sys.exit(f"manifest.json: missing {key}")
+if manifest["kinds"] != ["overlay"]:
+    sys.exit("manifest.json: kinds must be [\"overlay\"]")
+entry = manifest["entryPoints"].get("overlay", "")
+if not pathlib.Path(entry).is_file():
+    sys.exit(f"manifest.json: overlay entry point {entry!r} not found")
+PY
+
+echo "shell syntax"
+for script in search.sh ensure-note.sh tests/run; do
+  bash -n "$script"
+done
+
+echo "fuzzy search"
+node tests/fuzzy-search.test.js
+
+echo "ok"
