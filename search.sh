@@ -191,8 +191,11 @@ emit_vault() {
   # previous per-file `jq -sRr @uri` spawn cost ~0.6s on a few hundred notes.
   # -I (isolated) ignores PYTHON* env vars, user site-packages and the cwd on
   # sys.path, so a stray re.py or PYTHONPATH cannot hijack the listing.
+  # --no-ignore-vcs: Obsidian shows notes a vault's .gitignore (or the global
+  # git excludes) would hide, so fd must too. .ignore/.fdignore still apply as
+  # a deliberate opt-out; hidden paths (.obsidian, .trash) stay skipped.
   export OBS_ENCODED_VAULT="$encoded_vault" OBS_VAULT_PATH="$vault_path" OBS_DAILY_DIR="$daily_dir" OBS_TEMPLATES_DIR="$templates_dir" OBS_DAILY_TEMPLATE="$daily_template" OBS_SHOW_DAILY="$show_daily" OBS_SHOW_TEMPLATES="$show_templates" OBS_VAULT_LABEL="$display_name"
-  fd -0 -e md -e canvas -e base --type file --strip-cwd-prefix --base-directory="$vault_path" | python3 -I -c '
+  fd -0 -e md -e canvas -e base --type file --no-ignore-vcs --strip-cwd-prefix --base-directory="$vault_path" | python3 -I -c '
 import os, re, sys, urllib.parse
 evault = os.environ["OBS_ENCODED_VAULT"].encode()
 vault = os.environ["OBS_VAULT_PATH"].encode()

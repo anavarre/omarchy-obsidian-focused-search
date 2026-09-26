@@ -124,6 +124,8 @@ Override settings in `~/.config/omarchy/obsidian-focused-search.json` (watched l
 - `showTemplates`: also list files under the templates folder. Default `false`.
 - `opener`: how notes open with Enter. Default `"obsidian"`. Use `"omawrite"` to edit in omawrite, `"neovim"` (or `"nvim"`) to edit in Neovim inside a terminal, or any other command that takes a file path (for example `"code"` or `"xdg-open"`).
 
+Hidden files and folders (`.obsidian`, `.trash`) are never listed. Git ignore rules are not applied, so a vault synced with git shows the same notes Obsidian does. To keep a folder out of search, list it in a `.ignore` file at the vault root (gitignore syntax).
+
 ## Uninstall
 
 ```bash
