@@ -1146,6 +1146,7 @@ Item {
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
               text: root.scopeText
+              textFormat: Text.PlainText
               visible: text.length > 0
               color: root.queryInfo.vault || root.queryInfo.tags.length > 0 || root.queryInfo.props.length > 0 ? root.selectedText : root.foreground
               opacity: root.queryInfo.vault || root.queryInfo.tags.length > 0 || root.queryInfo.props.length > 0 ? 0.9 : 0.45
@@ -1159,6 +1160,7 @@ Item {
               anchors.rightMargin: scopeLabel.visible ? Style.space(10) : 0
               anchors.verticalCenter: parent.verticalCenter
               text: root.filterText || "Search notes…  (@vault, #tag, :prop)"
+              textFormat: Text.PlainText
               color: root.foreground
               opacity: root.filterText ? 1 : 0.58
               font.family: root.fontFamily
@@ -1196,6 +1198,7 @@ Item {
 
                 Text {
                   text: row.icon
+                  textFormat: Text.PlainText
                   color: row.hasCursor ? root.selectedText : root.foreground
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.title
@@ -1215,6 +1218,7 @@ Item {
                   Text {
                     width: parent.width
                     text: row.label
+                    textFormat: Text.PlainText
                     color: row.hasCursor ? root.selectedText : root.foreground
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.heading
@@ -1224,6 +1228,7 @@ Item {
                   Text {
                     width: parent.width
                     text: row.detail
+                    textFormat: Text.PlainText
                     visible: row.detail.length > 0
                     color: row.hasCursor ? root.selectedText : root.foreground
                     opacity: 0.5
@@ -1266,6 +1271,7 @@ Item {
 
               Text {
                 text: root.emptyText()
+                textFormat: Text.PlainText
                 color: root.foreground
                 opacity: 0.7
                 font.family: root.fontFamily
