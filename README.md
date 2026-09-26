@@ -26,6 +26,7 @@ A beautiful [Obsidian](https://obsidian.md/) vault search menu. Type to filter n
 
 - Omarchy 4 with the Quattro shell (`omarchy-shell`) and Hyprland. Earlier Omarchy releases have no shell-plugin support.
 - Vault settings are read from Obsidian's own config (`~/.config/obsidian/obsidian.json`, `.obsidian/daily-notes.json`) and from the periodic-notes plugin when it manages daily notes. A future Obsidian release that changes those files may need a plugin update.
+- Multi-monitor: the overlay is a single window with no fixed screen, so it opens on whichever monitor the compositor chooses (on Hyprland, normally the focused one). Tested on single-monitor setups only.
 
 ## Install
 
