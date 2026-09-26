@@ -57,6 +57,8 @@ Item {
   property int searchSerial: 0
   property bool searchPending: false
 
+  // payloadJson is part of the overlay contract but deliberately ignored: the
+  // overlay takes no caller input, so nothing external reaches the search.
   function open(payloadJson) {
     root.opened = true;
     root.filterText = "";
