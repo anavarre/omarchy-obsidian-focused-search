@@ -29,6 +29,7 @@ Item {
       "props": [],
       "propToken": null,
       "propPicking": false,
+      "content": null,
       "picking": false
     })
   readonly property string scopeText: root.scopeSummary(root.queryInfo)
@@ -37,6 +38,7 @@ Item {
   property bool hasPendingLaunch: false
   readonly property string searchScript: Qt.resolvedUrl("search.sh").toString().replace(/^file:\/\//, "")
   readonly property string ensureScript: Qt.resolvedUrl("ensure-note.sh").toString().replace(/^file:\/\//, "")
+  readonly property string grepScript: Qt.resolvedUrl("grep.sh").toString().replace(/^file:\/\//, "")
 
   // Shares the [menu] surface tokens so themes style it like the menu.
   property color background: Color.menu.background
@@ -56,6 +58,12 @@ Item {
   property int cardHeight: Math.min(contentMargin * 2 + headerHeight + contentSpacing + rowHeight * Math.min(root.items.length, 9) + Style.space(8), panel.height - Style.gapsOut * 2)
   property int searchSerial: 0
   property bool searchPending: false
+  // Full-text hits for the /text query: the request they answer (phrase plus
+  // the vault paths searched) and a "vault\trel" -> first matching line map.
+  property string contentKey: ""
+  property var contentHits: ({})
+  property string contentWanted: ""
+  property var contentWantedArgs: []
 
   // payloadJson is part of the overlay contract but deliberately ignored: the
   // overlay takes no caller input, so nothing external reaches the search.
@@ -65,6 +73,11 @@ Item {
     root.selectedIndex = 0;
     root.cursorActive = true;
     root.disarmPointer();
+    // Notes may have changed since the last open, so content hits never carry
+    // over between sessions of the menu.
+    root.contentKey = "";
+    root.contentHits = ({});
+    root.contentWanted = "";
     root.filter();
     if (!searchProc.running)
       root.runSearch();
@@ -181,19 +194,22 @@ Item {
     var lines = String(raw || "").split("\n");
     var rows = [];
     var found = [];
+    var known = ({});
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i].trim();
       if (!line)
         continue;
       if (line.indexOf("#vault\t") === 0) {
         var head = line.split("\t");
-        if (head.length >= 5 && head[1] && head[2].charAt(0) === "/")
+        if (head.length >= 5 && head[1] && head[2].charAt(0) === "/") {
           found.push({
               "name": head[1],
               "path": head[2].replace(/\/$/, ""),
               "daily": head[3] === "1",
               "obsidianName": head[4]
             });
+          known[head[1]] = true;
+        }
         continue;
       }
       var parts = line.split("\t");
@@ -204,6 +220,10 @@ Item {
         continue;
       var path = parts[2];
       var vault = parts[3];
+      // A row whose vault header was rejected (non-absolute path) must not
+      // fall back to another vault when its file is resolved for an opener.
+      if (!known[vault])
+        continue;
       var tags = parts[4] ? parts[4].split(" ").filter(function (t) {
         return t.length > 0;
       }) : [];
@@ -515,6 +535,8 @@ Item {
     var props = q.props || [];
     for (var j = 0; j < props.length; j++)
       parts.push(":" + props[j].key + (props[j].value === null ? "" : "=" + props[j].value));
+    if (q.content)
+      parts.push("/" + q.content);
     return parts.join("  ");
   }
 
@@ -592,9 +614,20 @@ Item {
           "props": [],
           "propToken": null,
           "propPicking": false,
+          "content": null,
           "picking": true
         };
       rest = String(m[3] || "").trim();
+    }
+    // A token starting with "/" opens the full-text search: everything after
+    // it, spaces included, is the phrase, so "/Tokyo Tower" stays one search
+    // and a "#" or ":" inside it is plain text rather than a filter.
+    var content = null;
+    var slash = root.contentStart(rest);
+    if (slash >= 0) {
+      content = rest.slice(slash + 1).trim();
+      rest = rest.slice(0, slash).trim();
+      open = false;
     }
     var tags = [];
     var props = [];
@@ -647,8 +680,23 @@ Item {
       "props": props,
       "propToken": propToken,
       "propPicking": propToken !== null,
+      "content": content,
       "picking": false
     };
+  }
+
+  // Index of the "/" that opens a content search: the first one starting a
+  // token outside double quotes, or -1.
+  function contentStart(text) {
+    var quoted = false;
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charAt(i);
+      if (c === "\"")
+        quoted = !quoted;
+      else if (c === "/" && !quoted && (i === 0 || /\s/.test(text.charAt(i - 1))))
+        return i;
+    }
+    return -1;
   }
 
   function vaultRow(vault) {
@@ -726,6 +774,12 @@ Item {
       return;
     }
 
+    if (q.content !== null) {
+      root.items = root.contentResults(q, pool);
+      root.rebuildDisplay();
+      return;
+    }
+
     var query = q.text;
     var scope = q.vault ? [q.vault] : root.vaults;
     var shown = [];
@@ -757,6 +811,100 @@ Item {
     root.rebuildDisplay();
   }
 
+  // --- /text full-text search -------------------------------------------
+  // Unlike the rest of the query this needs the file contents, so it runs
+  // grep.sh (ripgrep) after a short typing pause instead of on every key.
+  // Hits are joined back onto the listed rows, which keeps @vault, #tag and
+  // :property filters working and honors showDailyNotes/showTemplates.
+  readonly property int contentMinLength: 2
+
+  function contentRequest(q) {
+    var scope = q.vault ? [q.vault] : root.vaults;
+    var paths = [];
+    for (var i = 0; i < scope.length; i++)
+      paths.push(scope[i].path);
+    return {
+      "key": q.content + "\n" + paths.join("\n"),
+      "args": [root.grepScript, q.content].concat(paths)
+    };
+  }
+
+  function contentResults(q, pool) {
+    if (q.content.length < root.contentMinLength) {
+      contentTimer.stop();
+      root.contentWanted = "";
+      return [];
+    }
+    var req = root.contentRequest(q);
+    if (req.key === root.contentKey) {
+      // Back to the request already on screen: drop any newer one in flight.
+      contentTimer.stop();
+      root.contentWanted = "";
+    } else if (req.key !== root.contentWanted) {
+      root.contentWanted = req.key;
+      root.contentWantedArgs = req.args;
+      contentTimer.restart();
+    }
+    // Until fresh hits land the previous ones stay on screen, which avoids
+    // the list blanking out on every keystroke.
+    var hits = root.contentHits;
+    var rows = [];
+    for (var i = 0; i < pool.length; i++) {
+      var row = pool[i];
+      var line = hits[row.vault + "\t" + row.rel];
+      if (line === undefined)
+        continue;
+      rows.push(root.makeRow(row.icon, row.label, row.vault + " \u00b7 " + root.snippet(line, q.content), row.action, row.kind, row.rel, row.vault, row.tags, row.props));
+    }
+    if (q.text)
+      return FuzzySearch.search(q.text, rows);
+    // Notes whose name holds the phrase lead; the rest keep listing order.
+    var needle = q.content.toLowerCase();
+    var named = [];
+    var others = [];
+    for (var j = 0; j < rows.length; j++)
+      (rows[j].label.toLowerCase().indexOf(needle) !== -1 ? named : others).push(rows[j]);
+    return named.concat(others);
+  }
+
+  // The matching line, trimmed so the phrase is visible before the row
+  // elides it.
+  function snippet(line, phrase) {
+    var text = String(line || "").trim();
+    var at = text.toLowerCase().indexOf(String(phrase || "").toLowerCase());
+    if (at > 40)
+      text = "\u2026" + text.slice(at - 30);
+    return text;
+  }
+
+  function runContentSearch() {
+    if (!root.contentWanted)
+      return;
+    if (grepProc.running) {
+      grepProc.pending = true;
+      return;
+    }
+    grepProc.key = root.contentWanted;
+    grepProc.collected = "";
+    grepProc.command = root.contentWantedArgs;
+    grepProc.running = true;
+  }
+
+  function parseContentHits(raw) {
+    var names = ({});
+    for (var v = 0; v < root.vaults.length; v++)
+      names[root.vaults[v].path] = root.vaults[v].name;
+    var hits = ({});
+    var lines = String(raw || "").split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var parts = lines[i].split("\t");
+      if (parts.length < 3 || names[parts[0]] === undefined)
+        continue;
+      hits[names[parts[0]] + "\t" + parts[1]] = parts.slice(2).join(" ");
+    }
+    return hits;
+  }
+
   // The empty state names the picker that came up empty, so a typo in a tag
   // or a property value reads differently from a search with no hits.
   function emptyText() {
@@ -767,6 +915,13 @@ Item {
       return "No tag matching \u201c" + q.tagToken + "\u201d";
     if (q.propPicking)
       return q.propToken.value === null ? "No property matching \u201c" + q.propToken.key + "\u201d" : "No " + root.propKey(q.propToken.key) + " matching \u201c" + q.propToken.value + "\u201d";
+    if (q.content !== null) {
+      if (q.content.length < root.contentMinLength)
+        return "Type to search inside notes";
+      if (root.contentWanted || grepProc.running)
+        return "Searching\u2026";
+      return "No notes containing \u201c" + q.content + "\u201d";
+    }
     return root.filterText ? "No matches for \u201c" + root.filterText + "\u201d" : "No notes found";
   }
 
@@ -872,8 +1027,6 @@ Item {
   // still resolves against the vault it actually came from.
   function vaultBaseFor(name) {
     var vault = root.vaultByName(name);
-    if (!vault)
-      vault = root.primaryVault();
     if (!vault || vault.path.charAt(0) !== "/")
       return "";
     return vault.path.replace(/\/$/, "");
@@ -1018,6 +1171,39 @@ Item {
     }
   }
 
+  Timer {
+    id: contentTimer
+    interval: 150
+    onTriggered: root.runContentSearch()
+  }
+
+  // Answers one /text request at a time. A reply to a request that is no
+  // longer wanted is dropped, and the newest wanted one runs next.
+  Process {
+    id: grepProc
+    property string collected: ""
+    property string key: ""
+    property bool pending: false
+    stdout: SplitParser {
+      onRead: function (data) {
+        grepProc.collected += data + "\n";
+      }
+    }
+    onExited: {
+      if (grepProc.key === root.contentWanted) {
+        root.contentHits = root.parseContentHits(grepProc.collected);
+        root.contentKey = grepProc.key;
+        root.contentWanted = "";
+        root.filter();
+      }
+      grepProc.collected = "";
+      if (grepProc.pending) {
+        grepProc.pending = false;
+        root.runContentSearch();
+      }
+    }
+  }
+
   // ensure-note.sh proves the canonical destination stays beneath the
   // canonical vault root before mkdir/touch. Launch only on its success.
   // It prints one path, so output past that is dropped; a hang (stale mount)
@@ -1119,10 +1305,12 @@ Item {
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function (event) {
           if (event.key === Qt.Key_Escape) {
-            // Escape peels one layer at a time: query, then @vault scope,
-            // then the menu itself.
+            // Escape peels one layer at a time: the /text search, the open
+            // token, the free text, each filter, the @vault scope, the menu.
             var esc = root.queryState();
-            if (esc.picking || esc.tagPicking || esc.propPicking)
+            if (esc.content !== null)
+              root.setFilter(root.scopePrefix(esc.vault, esc.tags, esc.props) + (esc.text ? esc.text + " " : ""));
+            else if (esc.picking || esc.tagPicking || esc.propPicking)
               root.setFilter(root.withoutOpenToken());
             else if (esc.text)
               root.setFilter(root.scopePrefix(esc.vault, esc.tags, esc.props));
@@ -1207,8 +1395,8 @@ Item {
               text: root.scopeText
               textFormat: Text.PlainText
               visible: text.length > 0
-              color: root.queryInfo.vault || root.queryInfo.tags.length > 0 || root.queryInfo.props.length > 0 ? root.selectedText : root.foreground
-              opacity: root.queryInfo.vault || root.queryInfo.tags.length > 0 || root.queryInfo.props.length > 0 ? 0.9 : 0.45
+              color: root.queryInfo.vault || root.queryInfo.tags.length > 0 || root.queryInfo.props.length > 0 || root.queryInfo.content ? root.selectedText : root.foreground
+              opacity: root.queryInfo.vault || root.queryInfo.tags.length > 0 || root.queryInfo.props.length > 0 || root.queryInfo.content ? 0.9 : 0.45
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
             }
@@ -1218,7 +1406,7 @@ Item {
               anchors.right: scopeLabel.visible ? scopeLabel.left : parent.right
               anchors.rightMargin: scopeLabel.visible ? Style.space(10) : 0
               anchors.verticalCenter: parent.verticalCenter
-              text: root.filterText || "Search notes…  (@vault, #tag, :prop)"
+              text: root.filterText || "Search notes…  (@vault, #tag, :prop, /text)"
               textFormat: Text.PlainText
               color: root.foreground
               opacity: root.filterText ? 1 : 0.58
@@ -1240,6 +1428,9 @@ Item {
               spacing: Style.space(4)
               boundsBehavior: Flickable.StopAtBounds
 
+              // Labels, details and snippets come straight from note names,
+              // tags, frontmatter and file contents. Rendered as plain text so
+              // HTML in a note can neither restyle the row nor load <img> URLs.
               delegate: BorderSurface {
                 id: row
                 required property int index

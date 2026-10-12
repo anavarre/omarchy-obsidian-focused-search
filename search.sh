@@ -98,7 +98,9 @@ for p in "${raw_paths[@]}"; do
   p="${p%"${p##*[![:space:]]}"}"
   p="${p/#\~/$home}"
   p="${p%/}"
-  [[ -n "$p" && -d "$p" ]] || continue
+  # Only absolute vault paths: the client rejects anything else, and a
+  # relative path would resolve against the shell's cwd rather than a vault.
+  [[ "$p" == /* && -d "$p" ]] || continue
   dup=0
   for seen in ${vault_paths[@]+"${vault_paths[@]}"}; do
     if [[ "$seen" == "$p" ]]; then

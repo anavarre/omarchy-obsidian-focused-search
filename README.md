@@ -1,6 +1,6 @@
 # Obsidian Focused Search (Omarchy Shell Plugin)
 
-A beautiful [Obsidian](https://obsidian.md/) vault search menu. Type to filter notes with fuzzy ranking, open one with Enter, or create a new note when nothing matches. Search spans every vault you have; `@vault` narrows it to one, `#tag` to the notes carrying that tag and `:property` to the notes whose frontmatter matches.
+A beautiful [Obsidian](https://obsidian.md/) vault search menu. Type to filter notes with fuzzy ranking, open one with Enter, or create a new note when nothing matches. Search spans every vault you have; `@vault` narrows it to one, `#tag` to the notes carrying that tag, `:property` to the notes whose frontmatter matches and `/text` searches inside the notes themselves.
 
 ![Obsidian Search preview](preview.png)
 
@@ -10,6 +10,7 @@ A beautiful [Obsidian](https://obsidian.md/) vault search menu. Type to filter n
 - `@vault` to focus the search on a single vault
 - `#tag` to filter by one or several tags, within the focused vault or across all of them
 - `:property=value` to filter on YAML frontmatter, with a picker that lists the keys and values actually in use
+- `/text` to search inside note contents, including code blocks and Mermaid diagrams
 - Daily notes included, resolved from your daily-notes settings
 - Today's daily note pinned on top, opened or created with one Enter
 - Support for bases and canvas files as well
@@ -20,7 +21,7 @@ A beautiful [Obsidian](https://obsidian.md/) vault search menu. Type to filter n
 
 - Omarchy quattro
 - Obsidian
-- `fd`, `jq`, and `python3` (preinstalled on Omarchy)
+- `fd`, `rg` (ripgrep), `jq`, and `python3` (preinstalled on Omarchy)
 
 ## Compatibility
 
@@ -91,7 +92,19 @@ The active vault and tags are shown on the right of the search line. Because a t
 
 The picker always counts within the current selection, so `@Read :author=` lists Read's authors with Read's counts. Like tags, an active property filter makes the daily-note pin and the create-new-note row step aside.
 
-Escape peels one layer at a time: the token being typed, then the free text, then each `:property`, then each `#tag`, then the `@vault` scope, then the menu.
+## Searching note contents
+
+Everything else in the query matches note names, tags and properties. `/` searches the text inside the notes instead.
+
+- `/Tokyo` lists every note whose contents contain "Tokyo", with the first matching line shown under the note name.
+- Everything after the `/` is the search phrase, spaces included: `/Tokyo Tower` looks for that exact phrase. A `#` or `:` after the `/` is part of the phrase, not a filter.
+- The phrase is matched literally against the raw file, so text in fenced code blocks, Mermaid diagrams, callouts and canvas cards is found too.
+- Matching ignores case for an all-lowercase phrase, and an uppercase letter makes it exact: `/tokyo` finds "TOKYO", `/Tokyo` does not.
+- `/` combines with everything before it: `@Work #trips :status=done /Tokyo`. Free text before the `/` fuzzy-ranks the matching notes by name: `plan /Tokyo`.
+
+The search runs [ripgrep](https://github.com/BurntSushi/ripgrep) after a short pause in typing and needs at least two characters. Hidden folders such as `.obsidian` and `.trash` are skipped. Like tags and properties, a content search hides the daily-note pin and the create-new-note row.
+
+Escape peels one layer at a time: the `/text` search, then the token being typed, then the free text, then each `:property`, then each `#tag`, then the `@vault` scope, then the menu.
 
 ## Where notes open
 
